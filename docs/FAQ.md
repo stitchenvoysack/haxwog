@@ -1,0 +1,324 @@
+# FAQ and troubleshooting
+
+## Nothing is drawn
+
+Check these in order.
+
+1. **Timeframe.** Sessions are hidden above *① General → Hide sessions above, minutes* (60 by default). Switch to
+   a lower timeframe. Raising the limit shows them, but above 1 hour the boxes follow the bars and not the hours:
+   see [TIMEFRAMES.md](TIMEFRAMES.md#4-hours).
+2. **History.** Boxes, lines and labels are drawn for the last *History, days* only. Scroll to recent bars or
+   raise the value. A background covers the whole loaded history.
+3. **The slot is off.** In *② Sessions* the checkbox of the row must be ticked.
+4. **The market does not trade then.** A US stock chart without extended hours has no bars during the working day
+   of Tokyo, so there is no Asia session to draw, and London starts only at the opening bell of the stock market.
+
+## Why does every session start at 08:00 in the settings?
+
+Because the hours of a row are the local time of the city on that row: 08:00 in Tokyo, 08:00 in Frankfurt, 08:00
+in London and 08:00 in New York are four different moments. The line under the rows says so — *Hours are local:
+08:00 is 8 o'clock in the row's city*.
+
+On your chart each of them falls where your own clock puts it. A chart set to Paris or Berlin time shows London
+from 09:00 to 17:00, a chart set to New York time from 03:00 to 11:00 — the same eight hours, read on another
+clock. The indicator can do that conversion for you: tick *⑩ Dashboard → Hours on my clock*, pick your timezone in
+*① General → My timezone*, and a small table lists every session as your chart shows it. With Paris or Berlin:
+Asia 00:00 – 08:00, Frankfurt 08:00 – 09:00, London 09:00 – 17:00 and New York 14:00 – 22:00.
+
+## I picked my timezone and the hours in the settings did not change
+
+They stay as they are on purpose. *My timezone* does not rewrite the session rows and, with the default settings,
+does not move anything on the chart: a session row keeps the local time of its city, which is what keeps it in
+the right place all year.
+What changes is the hours table, when *⑩ Dashboard → Hours on my clock* is ticked. If you would rather type the
+hours as you see them on your chart, see the next entry.
+
+## I want to type the hours as I see them on my chart
+
+Pick your timezone in *① General → My timezone*, then either untick *Hours are local* under the session rows —
+every row is then read on your own clock and its city is ignored — or set the city of a single row to `My time`.
+London becomes `0900-1700` for Paris or Berlin, Asia `0000-0800`, Frankfurt `0800-0900`, New York `1400-2200`.
+
+The price is that such a row follows your clock changes and no longer the city's. That matters for a city that
+changes its clocks on other dates than yours or not at all: Asia would be an hour off for half of the year.
+
+## Why can't the indicator simply use the timezone of my chart?
+
+TradingView does not give a script access to the timezone of the chart: it is a display setting that scripts
+cannot read. That is why the hours in the settings cannot follow your chart by themselves, why every row names
+its own city, and why *My timezone* has to be picked once by hand.
+
+## What is *My timezone* for?
+
+For three things: the hours table (the *Hours* column when the dashboard is on), every clock set to `My time`,
+and every session row once *Hours are local* is unticked. With the default settings the last two are not in use:
+sessions, killzones and opens are drawn in the right place whatever it is set to, so there is nothing to break by
+leaving it alone. Its default, Paris, is only a starting value: pick your own, and press
+**Defaults → Save as default** if you want TradingView to remember it.
+
+## How do I see the session hours on my own clock?
+
+Tick *⑩ Dashboard → Hours on my clock*. A small table appears in the corner chosen in *Position*; with the
+dashboard on, the hours are a column of the dashboard instead.
+
+## A session is shifted by an hour
+
+- The city of the row is not the one you mean: `Frankfurt` and `London` are an hour apart.
+- The row has the city `My time`, or *Hours are local* is unticked, and *My timezone* is not the timezone of
+  your chart.
+- The city changed its clocks and yours did not, or the other way round — see the next entry.
+
+## The sessions move on my chart for a few weeks in spring and autumn
+
+Every session follows the clock of its own city. The United States, Europe and Australia change their clocks on
+different dates, and Tokyo does not change them at all. So for a few weeks a year the distance between two sessions
+on the chart is an hour shorter or longer than usual, and Asia moves by an hour against a European or American
+chart twice a year. This is real: the markets do open at another time on your clock then.
+
+## After an update my sessions are in the wrong place
+
+Versions 3.0.0 and 4.0.0 changed how hours are written and the order of the settings. Three things to know:
+
+- An indicator that is already on a chart keeps the version it was added with, so nothing moves until you add it
+  again.
+- Settings saved as your defaults for an older version are applied by position and no longer fit. Open the
+  settings and press **Defaults → Reset settings**.
+- Up to 2.1.1 the hours of every session were read in New York time. Now they are the local time of the city on
+  the row. Either type them in the local time of that city, or set the city of the row to `New York` and keep
+  the hours you had.
+
+## The box does not start exactly at the session time
+
+A session starts on the first bar that opens inside the window and ends when the last such bar closes. On a
+1-hour chart a 09:30 start can only be shown from the 10:00 bar, and on a 45-minute chart a session can start or
+end up to 45 minutes late. Its high, its low and its range are then those of the bars in the box, not of the hours
+in the settings. Use a timeframe whose bars open at the start and at the end of the session: 30 minutes or lower
+fits every default on a chart whose bars open on the hour and the half hour.
+[TIMEFRAMES.md](TIMEFRAMES.md#timeframes-that-do-not-fit) shows the difference in numbers.
+
+## The candles got squeezed after I switched on weekly or monthly levels
+
+TradingView fits every line an indicator draws into the price scale. A monthly high far above price therefore
+compresses the candles. Two ways out:
+
+- *⑪ Style → Hide levels farther than, × ADR* — set it to `2` or `3` and distant levels of *⑥* and *⑦* are not
+  drawn;
+- right-click the price scale and tick **Scale price chart only** — the scale then ignores all indicators.
+
+## The level labels are cut off at the right edge
+
+By default a level label sits at the right end of its line — over it, or under it for a low — and that end is
+one bar more than *① General → Level labels offset, bars* after the last bar: six bars with the default `5`. The
+label is complete as long as the right margin of the chart is at least that wide; TradingView's default margin is
+10 bars. If you made the margin narrower, drag the chart to the left or lower the offset.
+
+With *⑪ Style → Level labels position* set to `After the line` the text follows the line instead. It then needs
+room for the whole text after the line end, which the default margin does not give to longer labels such as
+`London High`.
+
+## Two level labels are printed over each other
+
+Two levels share one price — for example London and New York made the same high. Every level has its own label,
+and two labels at one price overlap. Nothing is wrong with the levels themselves. One label for such levels is on
+the roadmap.
+
+The opening range and the initial balances already do it: lines of two of them at one price, or very close to
+each other, get one label, `ORH · NY IBH`.
+
+## A session label is crossed by candles
+
+The label sits above the high of its session. After a short session such as Frankfurt, which lasts one hour, price
+often keeps moving through that spot and the next candles cross the text. A shorter label helps: choose `Name` or
+`Range` in *③ Session display → Label*.
+
+## Some old sessions are missing
+
+Boxes, lines and labels are drawn for the last *History, days* only, 20 by default. Raise the value, or set `0`
+for the whole loaded history.
+
+TradingView keeps the newest 500 boxes, 500 lines and 500 labels of a script and deletes the oldest. With a long
+history and many modules on, the oldest days lose some of their drawings: lower *History, days* or switch off
+modules you do not use.
+
+A background, the `Background` style of sessions and killzones, is a colour of the bars and has no such limit: it
+covers the whole loaded history, whatever *History, days* says. How much history a chart loads depends on the
+TradingView plan.
+
+## The text of a label is a shade darker than its line
+
+That is on purpose. A label takes the colour of its line or zone, and most default colours are chosen for dark
+charts: on a white background yellow, orange, light green and grey text is hard to read. With *⑪ Style → Label
+text adapts to the chart background* on, which is the default, such a colour is darkened on a light chart and
+lightened on a dark one until the text reads well. Lines and zones keep the colour you chose. Switch the setting
+off to print text in the exact colour.
+
+A thin line in a pale colour can still be faint on a white chart. Pick a darker colour for it in the input next
+to the line it belongs to.
+
+## The dashboard says a session is open on Saturday
+
+The status follows the clock and the session schedule. It does not know the exchange calendar, so weekends and
+holidays are not excluded.
+
+## The dashboard countdown does not move
+
+A script runs when the chart receives a tick. On a closed market there are no ticks, so the table shows the last
+computed values.
+
+## The "Avg" column is empty
+
+A cell shows `—` when there is nothing to average. The average needs at least one completed session on the
+chart, and on timeframes above the session limit there are no sessions to average.
+
+## The ranges and the averages change when I switch the timeframe
+
+Two reasons, and [TIMEFRAMES.md](TIMEFRAMES.md) shows both with numbers.
+
+- **The bars do not fit the session.** On 45 minutes, and above 1 hour when the limit is raised, a box follows the
+  bars, so its range is the range of other hours. On 30 minutes and lower the ranges are the same on every
+  timeframe.
+- **The chart holds less history.** `Avg` is taken over the completed sessions in the bars of the chart. A
+  1-minute or a second-based chart reaches fewer days back, so it averages fewer sessions.
+
+## Can a session fill the whole height of the chart?
+
+Yes. Set *③ Session display → Style* to `Background`: every session shades the chart from top to bottom, like a
+classic session-highlight indicator. `Box + background` draws the range box on top of the band. *Background
+transparency* sets how strong the shade is.
+
+![Sessions as full-height background bands](images/sessions-background.png)
+
+## Which markets and timeframes does it work on?
+
+Any symbol. What is drawn depends on the timeframe of the chart:
+
+- sessions, killzones, the opening range and the initial balance — intraday charts up to *① General → Hide
+  sessions above, minutes*, 60 by default;
+- previous day, week and month levels and the day, week and month opens — timeframes lower than the period itself;
+- the midnight and the custom open, day separators and weekday labels — every intraday timeframe.
+
+[TIMEFRAMES.md](TIMEFRAMES.md) shows the timeframes from 1 minute to 4 hours with snapshots and says which of
+them are exact.
+
+A market that is closed during a session has no bars there, so that session is not drawn. A US stock chart
+without extended hours has no Asia and no Frankfurt session, and its London session starts at the opening bell.
+
+## What is the initial balance and how do I show it?
+
+The initial balance, IB for short, is the range of the first hour of a session. Which hour that is depends on the
+market: 09:30 to 10:30 in New York for US stocks and index futures, where the term comes from, and 09:00 to 10:00
+in Frankfurt for the DAX and other European markets. Forex has no official session, so traders pick one of the
+two, or the first hour of London.
+
+Tick *⑧ Opening range and initial balance → Show initial balance*. Two rows are ready, `EU IB` for Frankfurt and
+`NY IB` for New York; untick the one you do not need. Each first hour gets a box; when it closes, its high
+(`NY IBH`), its low (`NY IBL`) and its middle are extended for the hours set in *IB extend, hours*, with extension
+lines half a range and a whole range away on both sides. The label over the box gives the size of the first hour
+and its share of the average of the last days.
+
+![Two initial balances with their size labels, their lines and the labels of the lines](images/initial-balance.png)
+
+A row is checkbox · name · window · city, like a session row. For another market type its own first hour and pick
+its city, for example `0800-0900` and `London`. The name is free text and starts every label of the row. The
+opening range next to them can stay on: all three are separate switches.
+
+[INITIAL-BALANCE.md](INITIAL-BALANCE.md) has worked examples: the set-up for several markets, a day read line by
+line, and the dashboard rows.
+
+## The opening range or the initial balance is not drawn
+
+Check these in order.
+
+1. **The switches.** An initial balance needs *Show initial balance* and the checkbox of its own row.
+2. **Timeframe limit.** All of them hide above *① General → Hide sessions above, minutes*, 60 by default.
+3. **The bars do not fit the window.** A range is measured only when its window is a whole number of bars long and
+   starts where a bar starts. A 1-hour chart whose bars open on the hour cannot measure 09:30 – 10:30, and a
+   30-minute opening range does not fit a 1-hour bar at all. A range taken from such bars would be wrong, so
+   nothing is drawn. Switch to 30 minutes or lower.
+4. **History.** Only the last *History, days* are drawn.
+5. **The market does not trade then.** No bars in the window, no range.
+
+## Does the indicator have alerts?
+
+Not in this version. Alerts for session starts, broken levels and opening range breakouts were written and tried,
+but never released: the commit [`2a83708`](https://github.com/DmytroPalahin/sessions-indicator/tree/2a83708) of the repository holds them, and they may return
+in a later release. Until then TradingView's own
+price alert works for any level: right-click the chart at that price and choose **Add alert**.
+
+## Where can I read the high and low of a session as numbers?
+
+On the chart, set *③ Session display → Label* to `Name + range` or `Range` for the size of the range, or switch
+on *④ Extend session high / low until broken* with *⑪ Style → Price in level labels* for the two prices of a
+finished session. The high and low of a session that is still running are in TradingView's *Data Window*, as
+`Session 1 high`, `Session 1 low` and so on, numbered like the session rows.
+
+## Where did the session VWAP go?
+
+It is taken out of the indicator for now. It was part of versions 1.0 to 1.4: the tag
+[`v1.4.0`](https://github.com/DmytroPalahin/sessions-indicator/tree/v1.4.0) of the repository holds the code, and it may return in a later release.
+
+## Can I use a 24-hour session?
+
+Yes. A window such as `1800-1800` restarts every day at its start time. The same logic keeps sessions correct on
+charts with regular trading hours only, where the last bar of one day is followed directly by the first bar of the
+next.
+
+## Does it repaint?
+
+Previous day, week and month values do not: they are read with a one-bar offset. The high and low of the session
+that is *still running* move while the session makes new extremes — that is what a running range is. The breakout
+markers of the opening range and of the initial balances, when they are switched on, appear only after a bar has
+closed.
+
+## I updated the script but the chart still shows the old version
+
+An indicator that is already on a chart keeps the version it was added with. That holds for a script you saved in
+the Pine Editor and for the publication alike: reloading the chart does not move it to a newer version.
+
+- **Your own saved script.** After saving a new version, press **Update on chart** in the editor (the button next
+  to the script name), or remove the indicator and add it again from *Indicators → My scripts*.
+- **The publication.** Remove the indicator from the chart and add it again.
+
+If the indicator you just added from *Favorites* is still the old version, the Indicators dialog is the reason. It
+keeps its Favorites list in the browser's cache, versions included. A favourite that is already in that list is not
+asked for again, and each time the dialog opens the list is stored anew — so the old version stays for as long as
+you open the dialog at least once a day. The list is dropped, and the current version loaded, in three cases:
+
+- the dialog has not been opened in that browser for 24 hours;
+- you sign out of TradingView;
+- you clear the cached data of the TradingView site.
+
+Each browser and the desktop app keep their own copy. Adding your own saved script from *My scripts* gives the
+newest version at once.
+
+Settings you changed by hand stay as you set them; *Settings → Defaults → Reset settings* brings back the defaults
+of the new version.
+
+## Can I rename "Asia" to something else?
+
+Yes. The name field in each row is free text, and the new name is used in labels and in the dashboard.
+
+## Pips look wrong on my symbol
+
+`Pips` is defined for forex pairs: 0.0001, or 0.01 for JPY pairs. On other markets it falls back to the minimum tick.
+Choose `Price`, `Ticks` or `Percent` in *③ Session display → Range unit* instead.
+
+## Where do I get the indicator?
+
+From its [page on TradingView](https://www.tradingview.com/script/aK5XyDPb-Sessions-Killzones-Opening-Range-and-Dashboard-with-Auto-DST/): press **Use on chart**. The publication is open-source, so TradingView
+shows its code on the page; the same code is in this repository, in
+[src/custom_sessions_indicator.pine](../src/custom_sessions_indicator.pine).
+
+Until 2026-11-27 the indicator lived on another page, *Custom Sessions Indicator*. The description of that page
+could not be corrected, so it stopped at version 4.3.1 and was hidden by the TradingView moderators at the author's
+request: its link no longer opens. If your chart has the indicator from that page, add it again from the new one;
+the settings are the same.
+
+## Still stuck?
+
+See [SUPPORT.md](../SUPPORT.md).
+
+
+---
+
+📡 Signals: [free trading signals — daily picks](https://194-242-56-10.sslip.io/m/gh)

@@ -1,0 +1,320 @@
+# Architecture
+
+This document explains how the indicator is built and why. Read it before changing the code.
+
+## The constraints we design around
+
+Pine Script is not a general-purpose language, and four of its rules shape everything here.
+
+1. **The script runs once per bar, left to right.** There is no main loop of our own. State that must survive from one
+   bar to the next lives in `var` variables.
+2. **An indicator is one file.** Pine has no local imports; only libraries published on TradingView can be imported.
+   Structure therefore comes from regions, types and naming, not from folders.
+3. **Drawings are limited.** A script keeps at most 500 lines, 500 labels and 500 boxes. When the limit is reached
+   TradingView silently deletes the oldest ones.
+4. **`plot` and `bgcolor` must be called in the global scope.** They cannot sit in a loop or a
+   function, so the code that feeds them is written out once per slot.
+
+## File layout
+
+[src/custom_sessions_indicator.pine](../src/custom_sessions_indicator.pine) is divided into eleven regions. A region
+only uses what the regions above it define.
+
+| # | Region | Contains | Rule |
+| --- | -------- | ---------- | ------ |
+| 1 | Constants | compile-time values, group names, tooltips | no logic |
+| 2 | Enums | every dropdown of the settings panel | a dropdown is always an enum; dropdowns with the same choices share one |
+| 3 | Inputs | the settings panel | one block per module, prefixed `i_` |
+| 4 | Environment | values derived once per bar from the chart and the inputs | read-only for everything below |
+| 5 | Types | state containers | fields only |
+| 6 | Helpers | conversion and formatting | pure functions, no drawing, no state |
+| 7 | Engine | methods that advance state and draw | creates every drawing that belongs to a type |
+| 8 | State | the long-lived objects | created once, with `var` |
+| 9 | Pipeline | the per-bar orchestration | reads top to bottom; draws only what has no state, the day separators and the weekday labels |
+| 10 | Plots | `bgcolor` and `plot` calls | global scope |
+| 11 | Dashboard | the table | runs on the last bar only |
+
+## The per-bar pipeline
+
+```mermaid
+flowchart TD
+    A[Environment<br/>timezone, timeframe gates, higher-timeframe data] --> B[runZones: sessions]
+    A --> C[runZones: killzones]
+    B --> D[addLevel<br/>on every session end]
+    D --> E[updateLevels<br/>retire broken levels]
+    A --> F[Period.feed × 3<br/>day, week, month]
+    A --> G[Anchor.capture × 2<br/>midnight, custom time]
+    A --> H[runRange × 3<br/>opening range, two initial balances]
+    F --> J{last bar?}
+    G --> J
+    J -- yes --> K[Period.redraw / Anchor.refresh<br/>redraw current levels]
+    B --> L[Plots]
+    C --> L
+    B --> M[Dashboard]
+    F --> M
+    H --> M
+```
+
+## Types
+
+| Type | Role | Draws? |
+| ------ | ------ | -------- |
+| `Tracker` | State machine of one recurring time window: active / started / ended, open, high, low, the times of the extremes, the last completed window and a buffer of past ranges. | never |
+| `ZoneView` | How a family of zones looks: style, transparencies, border, caption. One instance for sessions, one for killzones. | — |
+| `Zone` | One slot of the settings panel: its configuration, the timezone its hours are written in, its `Tracker` and the drawings of the running window. | yes |
+| `Level` | A session high or low waiting to be broken. | yes |
+| `Marker` | A horizontal segment with a tag at its right end. | yes |
+| `Period` | Day, week or month: previous high and low, open, running range, break flags, three `Marker`s. | through `Marker`; the frozen lines of past periods itself |
+| `Anchor` | An opening price taken at a fixed time of day, with one `Marker`. | through `Marker`; the frozen lines of past days itself |
+| `OpeningRange` | A range measured at the start of a session: its window and its look, a `Tracker`, the lines extended from it with their labels, and the breakout state. Three instances: the opening range and the two initial balances. | yes |
+
+## Design decisions
+
+### 1. State and drawing are separate
+
+`Tracker` knows what a window is doing and never touches the chart. `Zone.draw`, `OpeningRange.run` and the others
+read a tracker and draw. Sessions, killzones, the opening range and the initial balance therefore share one
+implementation of "what is a time window", and a display bug cannot corrupt statistics.
+
+### 1a. A window run has an identity
+
+A tracker cannot rely on seeing a bar *outside* the window between two runs. On a regular-hours chart the 16:00 bar
+is followed directly by the next day's 09:30 bar, and both are inside a 08:00–17:00 session. `windowKey` gives every
+bar the calendar date on which its run started; when the key changes while the window is active, the tracker ends the
+old run and starts the new one on the same bar. This also makes 24-hour windows work.
+
+### 2. One engine for sessions and killzones
+
+A killzone is a session with a different look. Both are `Zone` objects in an array; the only difference is the
+`ZoneView` passed to `runZones`. Adding a slot is one input row, one `push` and its lines in the *Plots* region:
+a `bgcolor` and, for a session, the two `plot` calls of its high and its low.
+
+### 2a. One engine for the opening range and the initial balances
+
+An initial balance is an opening range with an hour-long window and a look of its own. The opening range and the
+two initial balances are three `OpeningRange` objects. No method of the type reads an input of one of them: the
+window, the name, the colour, the projections and the switches are fields, filled once by `newRange`, so the three
+differ only in the values they were built with. A third initial balance would be one row of inputs and one more
+object in the family.
+
+Each range is handed the whole family when it runs. A line drawn at a price where another range has a line takes
+that label over and prints both names, `ORH · NY IBH`: the high of the first half hour is often the high of the
+first hour, and two labels at one point would be printed over each other. Lines closer than `NEAR_SHARE` of a
+range are treated the same way when their text is on the same side, and with prices in the labels each name then
+keeps its own. Only a range whose lines are still extending can hand a label over: one that has stopped keeps its
+labels where its lines ended, so the level of yesterday is never renamed by a line of today.
+
+The size label of a range sits over the middle of its box — under it for the opening range — one fact per line.
+That keeps it about as narrow as the box, and inside the box's own time no bar of the window can reach it.
+
+### 3. Live levels are redrawn, history is frozen
+
+Lines that must be visible *now* — previous highs and lows, opening prices — are deleted and recreated on the last bar
+(`Marker.place`). A freshly created object is always the newest, so the 500-object garbage collector can never remove it.
+Everything historical is created once and left alone.
+
+### 4. Higher-timeframe data without look-ahead
+
+Previous day, week and month values come from `request.security` with `lookahead_on` and a one-bar offset
+(`high[1]`, `low[1]`). This is the documented non-repainting pattern: a historical bar receives the value that was
+already final when the bar opened. The open and the start time of the current period are known from its first bar, so
+reading them is not a look-ahead either.
+
+Tracking these values by hand was rejected: a 1-minute chart loads only a few weeks, so the previous month would be
+wrong or missing.
+
+Two values come from a lower timeframe, with no lookahead either: such a request returns the last of the bars
+inside the chart bar.
+
+- The midnight and the custom open ask for 1-minute bars on a chart whose bars are longer. The expression of the
+  request, `latestOpen`, runs on the requested bars and keeps the time and the open of the latest bar at that time
+  of day; `Anchor.capture` takes a price that was found inside the current chart bar.
+- The `Day` row of the dashboard asks for daily bars on a chart above 1 day, where a chart bar holds several days.
+
+Both requests sit in an `if`, so a chart that does not need them does not make them.
+
+### 5. Every time names its clock
+
+A session row and a row of the initial balance carry the city whose local time their hours are written in; the
+killzones, the opening range, the midnight and custom opens and the day separators each have a clock of their
+own, New York by default. A `Zone` stores its timezone, and everything that asks "is this bar inside?" goes
+through it: `time()`, the identity of a run and the dashboard countdown. Named IANA zones carry their own
+daylight saving rules, so the weeks in which New York, London and Sydney are out of step need no date arithmetic
+in the script.
+
+There is no timezone for the whole indicator. A global field called "timezone" is read by users as "my
+timezone", and it was set to the user's own city with every window moving as a result. A clock that sits next
+to the hours it governs cannot be misread that way.
+
+What users ask for is hours "as on my chart". A script cannot do that by itself: the timezone of the chart is a
+display setting that Pine does not expose. Most public session indicators therefore write every window in one
+timezone, UTC or New York, and leave the conversion to the user; a few give each session the timezone of its
+city; one offers a "your timezone" mode for the times it prints. This script takes the second and the third:
+the city per row keeps the hours true all year, and *① General → My timezone* is the one thing the user tells
+the script, used for the hours table and for any clock set to `My time`.
+
+That table is off by default: the default chart carries the sessions and nothing else, and a table in a corner is
+something the user asks for with one checkbox. (For two releases it was on, so that picking a timezone had a
+visible effect at once; a clean chart won.) The question "why does every row start at 08:00?" is answered where
+it is asked: a checkbox under the rows whose title is the answer — *Hours are local: 08:00 is 8
+o'clock in the row's city*. Its title is read by everyone who opens the dialog, which a group heading in small
+capitals and a tooltip were not. Unticked, it reads every row in *My timezone*, for those who want to type the
+hours as their chart shows them. It is declared last and joins its group at the end, so no saved setting moved.
+
+Up to 2.1.1 there was one timezone for all sessions, New York by default. It kept the engine one line shorter and
+made the settings hard to read: "London 03:00 – 11:00" only makes sense to someone who knows that the numbers are
+New York time, and no label fixed that. It also put every session defined in another city's hours an hour off
+while the clock changes were out of step. "London 08:00 – 16:00, London" needs no explanation, and a script cannot
+read the timezone of the chart, so the hours cannot simply be shown on the user's own clock.
+
+### 6. Timeframe gates instead of wrong drawings
+
+A session on a daily chart is meaningless, and a previous-week level on a weekly chart is the bar itself. Each module
+checks the chart timeframe and stays silent when it cannot be right (`intradayOk`, `Period.visible`).
+
+The opening range and the initial balances have a second gate, `onGrid`. Their numbers are read as exact levels, so
+a window is measured only on bars that fit it: the window has to be a whole number of bars long, and a bar has to
+open a whole number of bars after its start. A 30-minute window on 1-hour bars, or 09:30 – 10:30 on bars that open
+on the hour, is left alone.
+
+Sessions and killzones have no second gate. A bar belongs to a window when it opens inside it (`time()` with the
+session string), so on bars that do not fit a window the box follows the bars. The first gate is what keeps this
+off the chart: above one hour the bars of most symbols start somewhere else than the sessions do.
+
+The midnight and the custom open are prices, not windows, so the next bar is never good enough. The price is the
+open of the chart bar that opens at that time or, on a chart with no such bar, the open of the first 1-minute bar
+at or after that time inside the chart bar that holds it (`opensAt`). A later chart bar is not used: a market that
+is closed at that time gets no line. Both opens are followed on intraday charts only.
+[TIMEFRAMES.md](TIMEFRAMES.md) shows the result on every timeframe.
+
+### 7. Breaks and breakouts are defined once
+
+- A **session level** or a **previous high / low** is broken by a trade-through: `high > level` or `low < level`.
+- A **breakout** of the opening range or of an initial balance is a close outside the range on a confirmed bar,
+  once per side.
+
+Markers and line styles read the same flags, and so will alerts when they return.
+
+### 8. Enums for every dropdown
+
+Dropdowns are `enum` inputs, not strings. A typo in a comparison is a compile error instead of a silent bug.
+
+### 9. Every function has its own name
+
+Pine does not let an overloaded function read global variables (compile error `CE10182`), and a user method that
+shares its name with a built-in method counts as an overload. Methods here read inputs and environment values
+directly, so each one has a unique name: `Tracker.advance`, `Period.feed`, `Anchor.capture`, `OpeningRange.run`,
+`Marker.place`. `tools/check.py` enforces this.
+
+### 10. No wrapped lines
+
+Pine reserves multiples of four spaces for blocks and requires other indentations for wrapped lines. To keep that rule
+out of everyone's way the source does not wrap lines at all; long calls stay on one line.
+
+### 11. Level labels grow into the chart
+
+A script cannot read how wide the right margin of the chart is, so a label that follows its line cannot be fitted
+to it: with TradingView's default margin the price scale cut `London High` after a few letters. By default the
+label is therefore anchored at the end of the line and grows to the left — over the line, or under it for a low,
+which is the side price is not on while the level is unbroken. `levelTagStyle` picks the label style; the old
+placement stays available as `After the line`.
+
+### 12. New inputs go last
+
+TradingView stores the settings of an indicator by the position of each input. An input added in the middle
+shifts every saved value after it into the wrong field. A new input is declared after the last one, also when
+its group sits earlier in the file — `i_tagSpot` is the example. Such an input still joins the group and the
+`inline` row it names, at the end of that row.
+
+A major version is the only place where inputs are reordered. 3.0.0 did it to put the city next to the hours of
+each session row, 4.0.0 to give every module its own clock.
+
+### 13. Text is adjusted for contrast, lines are not
+
+A label is printed in the colour of its line or zone, so the eye links the two. The default colours suit dark
+charts; on a white background most of them fell below a contrast of 3 : 1 as text. `inkOf` therefore moves a
+text colour towards black on a light chart, or towards white on a dark one, in steps of a tenth until it reaches
+`INK_CONTRAST` (4.5 : 1, the WCAG mark for normal text), and returns a colour that already reads well unchanged.
+Every place that prints text in a user colour calls it: zone captions, level labels and the session names of
+the dashboard. Lines, boxes and backgrounds use the colour as it is, because their hue is the information.
+
+### 14. A settings row holds four controls
+
+The settings dialog is 550 px wide. Checkbox, name, hours and city fill a row; a fifth control wraps to a second
+line and breaks the table look of the group. So the five session colours share one row under the session rows, in
+the same order, and the dropdown of a row shows a city name short enough for its 96 px box — `Frankfurt` fits,
+`Europe/Berlin` would be cut to `Europe…`.
+
+### 15. A module that shows nothing does no work
+
+The script runs on every loaded bar - 5 000 to 40 000 of them, depending on the plan - so a few checks per bar
+add up. The Pine profiler showed that 4.3.0, with the settings it starts with, spent almost half of its 815 ms
+on modules that were switched off: five killzone slots, the opening range, two opening prices and three periods
+were advanced on each bar although nothing drew them. Now a zone slot that is off is skipped, the identity of a
+window (see 1a) is read only on a bar of that window, a zone stretches only the drawings it has, and the periods,
+opening prices and the opening range run only when a line or the dashboard shows them. The same chart takes
+406 ms.
+
+The price of this rule: the conditions in the pipeline list the consumers of each module. A new consumer - an
+alert on a broken previous high, for one - has to be added to them, or it will never fire.
+
+## Object budget
+
+| Drawing | Per day, defaults | Per day, everything on |
+| --------- | ------------------- | ------------------------ |
+| Boxes | 4 | 12 |
+| Labels | 0 | about 26 |
+| Lines | 0 | about 34 |
+
+The initial balances are drawn with this budget in mind: a finished day keeps its box, its high and its low, and the
+midline, the extensions and the line labels exist for the latest day only.
+
+With everything enabled the 500-line limit covers roughly two weeks of history, which is why *History* defaults to
+20 days and why live levels are redrawn. *History* does not apply to the backgrounds of sessions and killzones:
+`bgcolor` colours bars and counts against no limit, so the backgrounds cover the whole loaded history.
+
+## Realtime behaviour
+
+On the realtime bar Pine re-runs the script on every tick and rolls `var` state back to the last confirmed bar first.
+The design relies on that: a level broken intrabar is "re-broken" on each tick and stays broken at the close, because
+a bar's high and low only ever widen.
+
+## Parked: alerts
+
+The engine reports events on every bar: zones that started or ended, session levels that broke, previous highs and
+lows that broke, opening range breakouts. An alerts module that turned them into `alertcondition()` entries and
+`alert()` messages was built and tried on a live chart, then left out of the first release to keep it focused. The
+commit [`2a83708`](https://github.com/DmytroPalahin/sessions-indicator/tree/2a83708), in the history of `main`, holds it. The event outputs stay in the engine, so bringing alerts back means adding one
+region and one group of inputs, and naming the alerts in the conditions of the pipeline (decision 15).
+
+## Parked: session VWAP
+
+A VWAP that restarts at each session, day, week or month, with optional bands, was part of versions 1.0 to 1.4.
+It is taken out for now; the tag [`v1.4.0`](https://github.com/DmytroPalahin/sessions-indicator/tree/v1.4.0) holds the code. It needs nothing from the engine but the list of
+sessions that started on the bar, which `runZones` still returns, so bringing it back means one group of inputs,
+one step in the pipeline and three plots.
+
+## Scale and distant levels
+
+TradingView includes script drawings in the automatic price scale. A level far from price would squeeze the candles,
+so `tooFar` lets the user cap the distance (in average daily ranges): markers beyond it are not drawn and session
+levels fold back to their first bar.
+
+## Known limits
+
+- Session averages and the running day range depend on the bars loaded on the chart.
+- On a phone-width chart the dashboard with the *Hours* column is wider than the pane, and its first column
+  is cut off. Without that column, and as the hours table alone, it fits.
+- The dashboard status uses the wall clock; it does not know the exchange calendar.
+- Every level has its own label. Two levels at one price therefore print two labels over each other. Only the
+  opening range and the initial balances share a label at a shared price.
+- A level label ends at the end of its line, `i_offset` bars after the last bar. It is complete only when the
+  right margin of the chart is at least that wide.
+- Lines keep the colours of the inputs. A thin line in a pale default colour can be faint on a white chart.
+- The level list is trimmed by age. With `Keep, faded` a broken level can push out an older level that is still
+  live.
+
+
+---
+
+📡 Signals: [free trading signals — daily picks](https://194-242-56-10.sslip.io/m/gh)
